@@ -4,7 +4,7 @@ This example shows how to source agentgateway's mTLS identity from the local
 [SPIFFE Workload API](https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE_Workload_API.md),
 on both the serving (listener) side and the upstream (backend) side.
 
-Unlike the static [TLS](../tls) example, no certificate or key files are configured: the
+Unlike the static [TLS](../mcp-tls) example, no certificate or key files are configured: the
 gateway fetches its X.509-SVID and the trust bundle from the Workload API endpoint and rotates
 them automatically.
 
