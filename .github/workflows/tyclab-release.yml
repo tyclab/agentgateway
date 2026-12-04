@@ -8,7 +8,7 @@ name: tyclab release
 
 on:
   pull_request:
-    branches: ["tyclab/float-roundtrip-1.8"]
+    branches: ["tyclab/float-roundtrip-*"]
     paths:
       - .github/workflows/tyclab-release.yml
       - .github/tests/numeric_roundtrip.py
