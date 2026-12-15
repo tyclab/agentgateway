@@ -1,8 +1,9 @@
 # tycstation's build of agentgateway with serde_json float_roundtrip (the Cargo.toml commit on
 # main, which carries each upstream release). A tag `<upstream version>-tyclab` publishes the
-# x86_64 gnu release binary and its SHA-256 as a GitHub release; the tycstation gateway image pins that asset by hash and
-# overlays it on the upstream image of the same version. Upstream's own workflows match only
-# `v*.*.*` tags, so they stay quiet here. Same recipe as upstream's Dockerfile for the amd64
+# x86_64 gnu release binary and its SHA-256 as a GitHub release; the tycstation gateway image pins
+# that asset by hash and overlays it on the upstream image of the same version. Upstream's own
+# workflows match only `v*.*.*` tags, so they stay quiet here. Same recipe as upstream's
+# Dockerfile for the amd64
 # release image, minus the admin UI feature, which nothing in tycstation serves.
 name: tyclab release
 
