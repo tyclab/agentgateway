@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Carry the fork recipe to each upstream release the fork has no tag for: push main and `<version>-tyclab`."""
+"""Carry the fork recipe to each upstream release the fork has no tag for, and start its release build."""
 
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import tomllib
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 UPSTREAM = "agentgateway/agentgateway"
 FORK = "tyclab/agentgateway"
+BINARY = "agentgateway-x86_64-unknown-linux-gnu"
+RELEASE_WORKFLOW = "tyclab-release.yml"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 BRANCH = "main"  # the fork's main carries each upstream release with the fork recipe
+WORKFLOWS = ".github/workflows"
 FORK_FILES = [
-    ".github/workflows/tyclab-release.yml",
-    ".github/workflows/tyclab-sync.yml",
     ".github/scripts/tyclab_sync.py",
     ".github/tests/numeric_roundtrip.py",
     ".github/tests/test_tyclab_sync.py",
@@ -35,11 +38,11 @@ def version_key(version):
     return tuple(map(int, version.split(".")))
 
 
-def current_version(fork):
-    """The newest upstream version that the fork has a tag for."""
+def fork_tags(fork):
+    """The fork's newest tag of each upstream version that it has one for."""
     refs = subprocess.check_output(["git", "ls-remote", "--refs", "--tags", fork], text=True)
-    versions = re.findall(rf"^\S+\trefs/tags/({VERSION})-tyclab(?:\.[0-9]+)?$", refs, re.M)
-    return max(versions, key=version_key)
+    found = re.findall(rf"^\S+\trefs/tags/(({VERSION})-tyclab(?:\.([0-9]+))?)$", refs, re.M)
+    return {version: tag for tag, version, counter in sorted(found, key=lambda row: int(row[2] or 0))}
 
 
 def pending_versions(current):
@@ -73,7 +76,11 @@ def prepare(version, upstream, fork, directory):
     # Keep the new upstream tree even when stable release lines diverge. Recording the
     # fork parent lets us fast-forward main without carrying older backports.
     git("merge", "--strategy=ours", "--no-commit", "--no-ff", previous)
-    git("restore", "--source", previous, "--staged", "--worktree", "--", *FORK_FILES)
+    # The workflow files stay as they are on the fork: GitHub refuses a push from a workflow's own
+    # token that creates or changes one, and upstream's workflows have no use here.
+    git("rm", "-r", "--quiet", "--cached", "--ignore-unmatch", "--", WORKFLOWS)
+    shutil.rmtree(Path(directory) / WORKFLOWS, ignore_errors=True)
+    git("restore", "--source", previous, "--staged", "--worktree", "--", WORKFLOWS, *FORK_FILES)
     cargo = Path(directory) / "Cargo.toml"
     original = cargo.read_text()
     expected = tomllib.loads(original)
@@ -88,21 +95,44 @@ def prepare(version, upstream, fork, directory):
     git("add", "Cargo.toml")
     git("commit", "-m", f"build: carry the float round-trip fix to v{version}")
 
-    # The tag push starts tyclab-release.yml, which builds, checks and publishes the release.
-    git("push", "--atomic", "origin", f"HEAD:refs/heads/{BRANCH}", f"HEAD:refs/tags/{tag}")
+    helper = '!f() { if test "$1" = get; then printf "%s\\n" username=x-access-token "password=$GITHUB_TOKEN"; fi; }; f'
+    git("-c", "credential.helper=", "-c", "credential.helper=" + helper, "push", "--atomic", "origin",
+        f"HEAD:refs/heads/{BRANCH}", f"HEAD:refs/tags/{tag}")
     print(f"Pushed {BRANCH} and tag {tag} for upstream {source}.")
+    return tag
+
+
+def published(tag):
+    try:
+        release, _ = github(f"https://api.github.com/repos/{FORK}/releases/tags/{tag}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return not release["draft"] and any(asset["name"] == BINARY for asset in release["assets"])
+
+
+def building(tag):
+    runs, _ = github(f"https://api.github.com/repos/{FORK}/actions/workflows/{RELEASE_WORKFLOW}/runs?branch={tag}")
+    return any(run["status"] != "completed" for run in runs["workflow_runs"])
+
+
+def build(tag):
+    # A tag pushed with the workflow's own token starts no workflow; a dispatch does.
+    subprocess.check_call(["gh", "workflow", "run", RELEASE_WORKFLOW, "--repo", FORK, "--ref", tag])
+    print(f"Started {RELEASE_WORKFLOW} on {tag}.")
 
 
 def main():
-    # The workflow's GIT_SSH_COMMAND selects the deploy key: the workflow's own token cannot push
-    # upstream's changes to workflow files, and a tag it pushes starts no workflow.
-    fork = f"git@github.com:{FORK}.git"
-    versions = pending_versions(current_version(fork))
-    if not versions:
-        print("The fork has a tag for every upstream release.")
-    for version in versions:
+    fork = f"https://github.com/{FORK}.git"
+    tags = fork_tags(fork)
+    current = max(tags, key=version_key)
+    # A build that never started or did not publish leaves a tag without its release.
+    if not published(tags[current]) and not building(tags[current]):
+        build(tags[current])
+    for version in pending_versions(current):
         with tempfile.TemporaryDirectory() as directory:
-            prepare(version, f"https://github.com/{UPSTREAM}.git", fork, directory)
+            build(prepare(version, f"https://github.com/{UPSTREAM}.git", fork, directory))
 
 
 if __name__ == "__main__":
