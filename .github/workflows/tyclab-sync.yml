@@ -1,0 +1,46 @@
+# Carries the fork recipe (main's Cargo.toml commit and the tyclab files under .github) to each
+# upstream release the fork has no tag for, and pushes main together with the tag
+# `<upstream version>-tyclab`. That tag push starts tyclab-release.yml, which builds, checks and
+# publishes the release. The push uses the write deploy key in the secret TYCLAB_SYNC_DEPLOY_KEY:
+# the workflow's own token cannot push upstream's changes to workflow files, and a tag pushed
+# with it starts no workflow. tycstation/tycmcp only reads the published release.
+name: tyclab sync
+
+on:
+  schedule:
+    - cron: "17 6,18 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - .github/workflows/tyclab-sync.yml
+      - .github/scripts/tyclab_sync.py
+      - .github/tests/test_tyclab_sync.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tyclab-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test
+        run: python3 -m unittest discover -s .github/tests -p 'test_*.py'
+      - name: Push main and the tag of each new upstream release
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.TYCLAB_SYNC_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          # github.com's host keys as its API publishes them.
+          curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/meta \
+            | jq -r '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          python3 .github/scripts/tyclab_sync.py
