@@ -1,5 +1,6 @@
 # tycstation's build of agentgateway with serde_json float_roundtrip (the Cargo.toml commit on
-# main, which carries each upstream release). A tag `<upstream version>-tyclab` publishes the
+# main, which carries each upstream release). Run on a tag `<upstream version>-tyclab`, by
+# tyclab-sync.yml's dispatch or by a tag pushed by hand, it publishes the
 # x86_64 gnu release binary and its SHA-256 as a GitHub release; the tycstation gateway image pins
 # that asset by hash and overlays it on the upstream image of the same version. Upstream's own
 # workflows match only `v*.*.*` tags, so they stay quiet here. Same recipe as upstream's
@@ -20,6 +21,7 @@ on:
       - "[0-9]*-tyclab"
       # Releases up to 1.7.0-tyclab.1 carried a counter; the tycstation image accepts both.
       - "[0-9]*-tyclab.[0-9]*"
+  workflow_dispatch:
 
 permissions:
   contents: write
