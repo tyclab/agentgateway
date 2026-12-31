@@ -12,7 +12,7 @@ jobs:
   trial:
     runs-on: ubuntu-24.04
     steps:
-      - name: Try three pushes with the workflow token
+      - name: Try main and tag in one push with the workflow token
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -31,7 +31,7 @@ jobs:
             echo "--- $1: base branch at the fork commit"
             git push origin "$prev:refs/heads/tyclab-trial/$1" 2>&1 | tail -3
             echo "--- $1: update to $(git rev-parse --short HEAD)"
-            if git push origin "HEAD:refs/heads/tyclab-trial/$1" 2>&1 | tail -6; then :; fi
+            if git push --atomic origin "HEAD:refs/heads/tyclab-trial/$1" "HEAD:refs/tags/tyclab-trial-$1" 2>&1 | tail -6; then :; fi
             if [ "$(git ls-remote origin "refs/heads/tyclab-trial/$1" | cut -f1)" = "$(git rev-parse HEAD)" ]; then
               echo "RESULT $1: accepted"
             else
@@ -46,13 +46,4 @@ jobs:
           rm -rf .github/workflows
           git restore --source "$prev" --staged --worktree -- .github/workflows
           git commit -qm "trial: merge, fork workflow files"
-          try merge-fork-workflows
-          # 2: the same tree as one commit on the fork commit, without upstream's history.
-          commit=$(git commit-tree 'HEAD^{tree}' -p "$prev" -m "trial: one commit, fork workflow files")
-          git switch -q --detach "$commit"
-          try single-fork-workflows
-          # 3: merge of the upstream release with upstream's own workflow files.
-          git switch -q --detach "$src"
-          git merge -q --strategy=ours --no-commit --no-ff "$prev"
-          git commit -qm "trial: merge, upstream workflow files"
-          try merge-upstream-workflows
+          try merge-with-tag
